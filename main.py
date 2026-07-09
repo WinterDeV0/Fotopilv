@@ -1,46 +1,37 @@
-from fastapi import FastAPI, Request, UploadFile, File, HTTPException
-from fastapi.responses import HTMLResponse
+import os
+from fastapi import FastAPI, Request, UploadFile, File
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-import os
+import json
 
 app = FastAPI()
 
-# Lubatud IP-d
-ALLOWED_IPS = ["127.0.0.1"]
-
-# Piltide kaust
-UPLOAD_DIR = "uploads"
+# Render Disk mount path (väga oluline!)
+UPLOAD_DIR = "/uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # Template süsteem
 templates = Jinja2Templates(directory="templates")
 
-# Staatilised pildid
+# Staatilised failid (pildid)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 
-# IP filter
-@app.middleware("http")
-async def ip_filter(request: Request, call_next):
-    client_ip = request.client.host
-
-    if client_ip not in ALLOWED_IPS:
-        raise HTTPException(status_code=403, detail="Forbidden")
-
-    return await call_next(request)
-
-
 # Avaleht
-@app.get("/", response_class=HTMLResponse)
+@app.get("/")
 async def home(request: Request):
-    files = os.listdir(UPLOAD_DIR)
+    try:
+        files = sorted(os.listdir(UPLOAD_DIR))
+    except Exception:
+        files = []
 
     return templates.TemplateResponse(
-        request=request,
-        name="index.html",
-        context={
-            "files": files
+        "index.html",
+        {
+            "request": request,
+            "files": files,
+            "files_json": json.dumps(files)
         }
     )
 
@@ -48,12 +39,10 @@ async def home(request: Request):
 # Pildi üleslaadimine
 @app.post("/upload")
 async def upload_image(file: UploadFile = File(...)):
-    file_path = os.path.join(UPLOAD_DIR, file.filename)
+    filename = file.filename.replace(" ", "_")
+    save_path = os.path.join(UPLOAD_DIR, filename)
 
-    with open(file_path, "wb") as f:
+    with open(save_path, "wb") as f:
         f.write(await file.read())
 
-    return {
-        "status": "ok",
-        "filename": file.filename
-    }
+    return RedirectResponse("/", status_code=303)
